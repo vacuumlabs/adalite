@@ -40,6 +40,8 @@ module.exports = {
     alias: {
       'react': 'preact/compat',
       'process/browser': require.resolve('process/browser.js'),
+      // Nested copies of buffer@5 lack writeBigUInt64BE, which Ledger signing needs.
+      'buffer': require.resolve('buffer/'),
     },
     fallback: {
       fs: false,
