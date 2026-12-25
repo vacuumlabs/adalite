@@ -15,7 +15,8 @@ describe('browser Buffer polyfill', () => {
 describe('Catalyst voting encrypting with password', () => {
   it('should properly encrypt a password', async () => {
     // overwrite getRandomValues to be deterministic
-    window.crypto.getRandomValues = <T extends ArrayBufferView>(array: T): T => {
+    window.crypto.getRandomValues = <T extends ArrayBufferView | null>(array: T): T => {
+      if (array == null) return array
       const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength)
       bytes.fill(0)
       return array

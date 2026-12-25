@@ -51,6 +51,7 @@ import {removeNullFields} from '../../helpers/removeNullFiels'
 import {orderTokenBundle} from '../helpers/tokenFormater'
 import assertUnreachable from '../../helpers/assertUnreachable'
 import TrezorConnect, * as TrezorTypes from '@trezor/connect-web'
+import {MessagesSchema as TrezorProto} from '@trezor/protobuf'
 import * as assert from 'assert'
 import {encodeCbor} from '../helpers/cbor'
 import {safeAssertUnreachable} from '../../helpers/common'
@@ -72,19 +73,21 @@ const ShelleyTrezorCryptoProvider = async ({
       appName: 'AdaLite',
       email: ADALITE_SUPPORT_EMAIL,
       appUrl: config.ADALITE_SERVER_URL,
+      appIcon: `${config.ADALITE_SERVER_URL}/assets/favicon.ico`,
     },
-    lazyLoad: false,
+    enabledNetworks: [{coin: 'ada'}],
+    // Connect 10 treats Electron user agents as unsupported and skips popup setup.
+    // AdaLite is a web app, so force the browser popup/Suite Desktop flow.
+    env: 'web',
   })
 
   const getTrezorVersion = async (): Promise<any> => {
-    const {payload} = await TrezorConnect.getFeatures()
-    const isSuccessful = (value: any): value is TrezorTypes.Features => !value.error
-
-    if (!isSuccessful(payload)) {
-      throw new InternalError(InternalErrorReason.TrezorError, {message: payload.error})
+    const response = await TrezorConnect.getFeatures()
+    if (!response.success) {
+      throw new InternalError(InternalErrorReason.TrezorError, {message: response.error.message})
     }
 
-    const {major_version: major, minor_version: minor, patch_version: patch} = payload
+    const {major_version: major, minor_version: minor, patch_version: patch} = response.payload
     return {major, minor, patch}
   }
 
@@ -95,10 +98,11 @@ const ShelleyTrezorCryptoProvider = async ({
   const getType = () => CryptoProviderType.TREZOR
 
   // Soft derivation needs the 64-byte extended key (pubkey ‖ chain code).
-  // Rebuild from HD node fields, which Connect returns consistently across versions.
-  // Do not use `publicKey` — its meaning changed (full xpub vs raw 32-byte key).
+  // Connect 10 exposes this as `xpub`; keep the HD-node fallback for older payloads.
+  // Do not use `publicKey` — in Connect 10 it is the raw 32-byte key.
   const cardanoXpubFromResponse = (key: TrezorTypes.CardanoPublicKey): Buffer => {
-    const xpub = Buffer.from(`${key.node.public_key}${key.node.chain_code}`, 'hex')
+    const xpubHex = key.xpub || `${key.node.public_key}${key.node.chain_code}`
+    const xpub = Buffer.from(xpubHex, 'hex')
     if (xpub.length !== 64) {
       throw new InternalError(InternalErrorReason.TrezorError, {
         message: `Invalid Cardano xpub length: expected 64 bytes, got ${xpub.length}`,
@@ -116,10 +120,8 @@ const ShelleyTrezorCryptoProvider = async ({
         bundle,
       })
 
-      const isSuccessful = (value: any): value is TrezorTypes.CardanoPublicKey[] => !value.error
-
-      if (!isSuccessful(response.payload)) {
-        throw new InternalError(InternalErrorReason.TrezorError, {message: response.payload.error})
+      if (!response.success) {
+        throw new InternalError(InternalErrorReason.TrezorError, {message: response.error.message})
       }
       return response.payload.map(cardanoXpubFromResponse)
     }
@@ -167,7 +169,7 @@ const ShelleyTrezorCryptoProvider = async ({
       showOnTrezor: true,
     })
     if (response.success === false) {
-      throw new InternalError(InternalErrorReason.TrezorError, {message: response.payload.error})
+      throw new InternalError(InternalErrorReason.TrezorError, {message: response.error.message})
     }
   }
 
@@ -335,7 +337,7 @@ const ShelleyTrezorCryptoProvider = async ({
       type: certificate.type as number,
       path,
       dRep: {
-        type: TrezorTypes.PROTO.CardanoDRepType.ABSTAIN,
+        type: TrezorProto.CardanoDRepType.ABSTAIN,
       },
     }
   }
@@ -400,7 +402,7 @@ const ShelleyTrezorCryptoProvider = async ({
     const shelleyWitnesses: TxShelleyWitness[] = []
     const byronWitnesses: TxByronWitness[] = []
     witnesses.forEach((witness) => {
-      witness.type === TrezorTypes.PROTO.CardanoTxWitnessType.SHELLEY_WITNESS
+      witness.type === TrezorProto.CardanoTxWitnessType.SHELLEY_WITNESS
         ? shelleyWitnesses.push(prepareShelleyWitness(witness))
         : byronWitnesses.push(prepareByronWitness(witness))
     })
@@ -462,7 +464,7 @@ const ShelleyTrezorCryptoProvider = async ({
   async function trezorSignTransaction(
     txAux: TxAux,
     addressToAbsPathMapper: AddressToPathMapper,
-    signingMode: TrezorTypes.PROTO.CardanoTxSigningMode
+    signingMode: TrezorTypes.CardanoSignTransaction['signingMode']
   ): Promise<TxSigned> {
     const inputs = txAux.inputs.map((input) => prepareInput(input, addressToAbsPathMapper))
     const outputs = txAux.outputs.map((output) => prepareOutput(output))
@@ -477,7 +479,7 @@ const ShelleyTrezorCryptoProvider = async ({
     const formattedAuxiliaryData = txAux.auxiliaryData
       ? formatAuxiliaryData(txAux.auxiliaryData)
       : undefined
-    const request: TrezorTypes.CommonParams & TrezorTypes.CardanoSignTransaction = {
+    const request = {
       signingMode,
       inputs,
       outputs,
@@ -490,12 +492,14 @@ const ShelleyTrezorCryptoProvider = async ({
       auxiliaryData: formattedAuxiliaryData,
       validityIntervalStart: txAux.validityIntervalStart?.toString(),
     }
-    const response = await TrezorConnect.cardanoSignTransaction(removeNullFields(request))
+    const response = await TrezorConnect.cardanoSignTransaction(
+      removeNullFields(request) as TrezorTypes.CommonParams & TrezorTypes.CardanoSignTransaction
+    )
 
     if (response.success === false) {
       debugLog(response)
       throw new InternalError(InternalErrorReason.TrezorSignTxError, {
-        message: response.payload.error,
+        message: response.error.message,
       })
     }
 
@@ -531,7 +535,7 @@ const ShelleyTrezorCryptoProvider = async ({
     return await trezorSignTransaction(
       txAux,
       addressToAbsPathMapper,
-      TrezorTypes.PROTO.CardanoTxSigningMode.ORDINARY_TRANSACTION
+      TrezorProto.CardanoTxSigningMode.ORDINARY_TRANSACTION
     )
   }
 
@@ -542,7 +546,7 @@ const ShelleyTrezorCryptoProvider = async ({
     const txSigned = await trezorSignTransaction(
       txAux,
       addressToAbsPathMapper,
-      TrezorTypes.PROTO.CardanoTxSigningMode.POOL_REGISTRATION_AS_OWNER
+      TrezorProto.CardanoTxSigningMode.POOL_REGISTRATION_AS_OWNER
     )
     return cborizeCliWitness(txSigned)
   }
