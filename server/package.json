@@ -10,10 +10,10 @@
   },
   "dependencies": {
     "@sentry/node": "^6.15.0",
-    "body-parser": "^2.3.0",
+    "body-parser": "^2.4.0",
     "cbor": "^8.1.0",
     "check-types": "^8.0.2",
-    "compression": "^1.7.2",
+    "compression": "^1.8.2",
     "device": "^0.3.12",
     "dotenv": "^6.0.0",
     "express": "^5.2.1",
@@ -26,7 +26,7 @@
     "redisscan": "^2.0.0",
     "universal-analytics": "^0.5.3",
     "webpack": "^5.90.3",
-    "webpack-dev-middleware": "^7.0.0",
+    "webpack-dev-middleware": "^7.4.6",
     "webpack-hot-middleware": "^2.26.1"
   }
 }
