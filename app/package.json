@@ -51,7 +51,7 @@
     "@testing-library/cypress": "^9.0.0",
     "@types/fetch-mock": "^7.3.8",
     "assert": "^2.0.0",
-    "cypress": "^15.18.1",
+    "cypress": "^15.21.2",
     "fetch-mock": "^11.1.3",
     "fetch-readablestream": "^0.2.0",
     "sinon": "^7.3.2"

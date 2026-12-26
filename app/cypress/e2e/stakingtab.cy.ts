@@ -41,7 +41,7 @@ describe('Staking tab', () => {
   })
 
   it('Delegate to a valid pool', () => {
-    const poolId = '1d9302a3fb4b3b1935e02b27f0339798d3f08a55fbfdcd43a449a96f'
+    const poolId = '04c60c78417132a195cbb74975346462410f72612952a7c4ade7e438'
     cy.dataCy('PoolDelegationTextField')
       .should('be.visible')
       .clear()
